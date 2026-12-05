@@ -138,3 +138,129 @@ async function getRentalById(req, res) {
     return sendError(res, 'Gagal memuat rincian transaksi.', 500);
   }
 }
+
+async function createRental(req, res) {
+  const client = await pool.connect();
+  try {
+    const { vehicle_id, tanggal_mulai, tanggal_selesai, catatan } = req.body || {};
+
+    if (!vehicle_id) {
+      return sendError(res, 'Unit kendaraan wajib dipilih.', 400);
+    }
+    if (!isValidIsoDate(tanggal_mulai) || !isValidIsoDate(tanggal_selesai)) {
+      return sendError(res, 'Format tanggal mulai dan selesai harus YYYY-MM-DD.', 400);
+    }
+
+    const durationDays = calculateRentalDays(tanggal_mulai, tanggal_selesai);
+    if (durationDays <= 0) {
+      return sendError(res, 'Tanggal selesai tidak boleh lebih awal dari tanggal mulai.', 400);
+    }
+
+    await client.query('BEGIN');
+
+    // REQ-34: Pelanggan wajib berstatus Terverifikasi sebelum dapat mengajukan pemesanan sewa
+    const userRes = await client.query(
+      'SELECT id, role, status_verifikasi FROM users WHERE id = $1',
+      [req.user.id]
+    );
+    if (userRes.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return sendError(res, 'Akun pengguna tidak ditemukan.', 404);
+    }
+    if (userRes.rows[0].status_verifikasi !== 'Terverifikasi') {
+      await client.query('ROLLBACK');
+      return sendError(
+        res,
+        'Akun Anda belum terverifikasi. Lengkapi data serta foto KTP dan SIM pada menu Profil terlebih dahulu.',
+        403
+      );
+    }
+
+    // Lock baris unit kendaraan untuk mencegah race condition double-booking
+    const vehicleRes = await client.query(
+      `SELECT v.id, v.status, v.tarif_harian
+       FROM vehicles v
+       WHERE v.id = $1
+       FOR UPDATE`,
+      [Number(vehicle_id)]
+    );
+
+    if (vehicleRes.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return sendError(res, 'Unit kendaraan tidak ditemukan.', 404);
+    }
+
+    const vehicle = vehicleRes.rows[0];
+    // REQ-34 & SRS 5.2: Melarang pemesanan jika unit Disewa atau Perawatan
+    if (vehicle.status !== 'Tersedia') {
+      await client.query('ROLLBACK');
+      return sendError(
+        res,
+        `Unit kendaraan saat ini berstatus '${vehicle.status}' dan tidak dapat dipesan.`,
+        409
+      );
+    }
+
+    // REQ-36: Validasi bentrok jadwal terhadap semua transaksi aktif
+    const overlapRes = await client.query(
+      `SELECT kode_transaksi, tanggal_mulai, tanggal_selesai
+       FROM rentals
+       WHERE vehicle_id = $1
+         AND status_sewa IN ('Menunggu Konfirmasi', 'Disetujui', 'Sedang Berjalan')
+         AND tanggal_mulai <= $3::date
+         AND tanggal_selesai >= $2::date
+       LIMIT 1`,
+      [vehicle.id, tanggal_mulai, tanggal_selesai]
+    );
+
+    if (overlapRes.rowCount > 0) {
+      await client.query('ROLLBACK');
+      const conflict = overlapRes.rows[0];
+      return sendError(
+        res,
+        `Jadwal bentrok dengan transaksi ${conflict.kode_transaksi} (${formatDateColumn(conflict.tanggal_mulai)} s.d. ${formatDateColumn(conflict.tanggal_selesai)}).`,
+        409
+      );
+    }
+
+    // REQ-35: total_biaya = durasi x vehicles.tarif_harian
+    const totalBiaya = durationDays * Number(vehicle.tarif_harian);
+    const kodeTransaksi = generateCode('RNT');
+
+    const inserted = await client.query(
+      `INSERT INTO rentals (
+         kode_transaksi, user_id, vehicle_id, tanggal_mulai, tanggal_selesai,
+         total_biaya, catatan, status_sewa
+       )
+       VALUES ($1, $2, $3, $4::date, $5::date, $6, $7, 'Menunggu Konfirmasi')
+       RETURNING id`,
+      [
+        kodeTransaksi,
+        req.user.id,
+        vehicle.id,
+        tanggal_mulai,
+        tanggal_selesai,
+        totalBiaya,
+        catatan ? catatan.trim() : null,
+      ]
+    );
+
+    await client.query('COMMIT');
+
+    const detail = await pool.query(`${RENTAL_SELECT} WHERE r.id = $1`, [inserted.rows[0].id]);
+    return sendSuccess(res, mapRental(detail.rows[0]), 'Pemesanan sewa berhasil diajukan.', 201);
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('createRental error:', err);
+    return sendError(res, 'Gagal mengajukan pemesanan sewa.', 500);
+  } finally {
+    client.release();
+  }
+}
+
+async function updateRentalStatus(req, res) {
+  const client = await pool.connect();
+  try {
+    const id = Number(req.params.id);
+    const { status_sewa } = req.body || {};
+    const allowedTargets = ['Disetujui', 'Ditolak', 'Sedang Berjalan'];
