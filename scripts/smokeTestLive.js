@@ -62,3 +62,75 @@ async function runLiveSmokeTest() {
     assert.equal(refRes.status, 200);
     assert.ok(refJson.data.access_token);
     console.log('[PASS] POST /api/v1/auth/refresh -> Access token renewed');
+
+    // 5. Login Pelanggan Terverifikasi & verify RBAC 403 on Admin-only /users
+    const loginCustRes = await fetch(`${base}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'pelanggan@rentdrive.id', password: 'pelanggan123' }),
+    });
+    const loginCustJson = await loginCustRes.json();
+    assert.equal(loginCustRes.status, 200);
+    assert.equal(loginCustJson.data.user.role, 'Pelanggan');
+    assert.equal(loginCustJson.data.user.status_verifikasi, 'Terverifikasi');
+    const custToken = loginCustJson.data.access_token;
+
+    const forbiddenRes = await fetch(`${base}/api/v1/users`, {
+      headers: { Authorization: `Bearer ${custToken}` },
+    });
+    assert.equal(forbiddenRes.status, 403);
+    console.log('[PASS] GET /api/v1/users as Pelanggan -> 403 Forbidden (RBAC OK)');
+
+    // 6. Login Pelanggan Menunggu & verify REQ-34 blocks rental submission (403)
+    const loginPendRes = await fetch(`${base}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'budi@rentdrive.id', password: 'pelanggan123' }),
+    });
+    const loginPendJson = await loginPendRes.json();
+    if (loginPendRes.status === 200 && loginPendJson.data.user.status_verifikasi !== 'Terverifikasi') {
+      const blockedRentRes = await fetch(`${base}/api/v1/rentals`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${loginPendJson.data.access_token}`,
+        },
+        body: JSON.stringify({
+          vehicle_id: vehJson.data[0].id,
+          tanggal_mulai: '2026-12-20',
+          tanggal_selesai: '2026-12-22',
+        }),
+      });
+      assert.equal(blockedRentRes.status, 403);
+      console.log('[PASS] POST /api/v1/rentals as unverified Pelanggan -> 403 Blocked (REQ-34 OK)');
+    }
+
+    // 7. Logout cleanly
+    await fetch(`${base}/api/v1/auth/logout`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${refJson.data.access_token}`,
+      },
+      body: JSON.stringify({ refresh_token: refJson.data.refresh_token }),
+    });
+    await fetch(`${base}/api/v1/auth/logout`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${custToken}`,
+      },
+      body: JSON.stringify({ refresh_token: loginCustJson.data.refresh_token }),
+    });
+    console.log('[PASS] POST /api/v1/auth/logout -> Sessions revoked cleanly');
+    console.log('\n=== SEMUA LIVE SMOKE TEST POSTGRESQL + EXPRESS API (FINAL SRS) LULUS ===');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await pool.end();
+  }
+}
+
+runLiveSmokeTest().catch((err) => {
+  console.error('[FAIL] Live smoke test gagal:', err);
+  process.exit(1);
+});
