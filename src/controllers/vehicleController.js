@@ -145,3 +145,130 @@ async function createVehicle(req, res) {
         vehicleStatus,
       ]
     );
+
+    const detail = await pool.query(`${VEHICLE_SELECT} WHERE v.id = $1`, [inserted.rows[0].id]);
+    return sendSuccess(res, mapVehicle(detail.rows[0]), 'Unit kendaraan berhasil ditambahkan.', 201);
+  } catch (err) {
+    console.error('createVehicle error:', err);
+    return sendError(res, 'Gagal menambahkan unit kendaraan.', 500);
+  }
+}
+
+async function updateVehicle(req, res) {
+  try {
+    const id = Number(req.params.id);
+    const {
+      category_id,
+      merek,
+      model,
+      nomor_polisi,
+      tahun,
+      transmisi,
+      kapasitas_penumpang,
+      tarif_harian,
+      foto_kendaraan,
+      status,
+    } = req.body || {};
+
+    if (!category_id || !merek?.trim() || !model?.trim() || !nomor_polisi?.trim()) {
+      return sendError(res, 'Kategori, merek, model, dan nomor polisi wajib diisi.', 400);
+    }
+    const yearNum = Number(tahun);
+    const capNum = Number(kapasitas_penumpang);
+    const rateNum = Number(tarif_harian);
+
+    if (Number.isNaN(yearNum) || yearNum < 1980 || yearNum > 2100) {
+      return sendError(res, 'Tahun produksi tidak valid (1980-2100).', 400);
+    }
+    if (Number.isNaN(capNum) || capNum < 1 || capNum > 60) {
+      return sendError(res, 'Kapasitas penumpang tidak valid.', 400);
+    }
+    if (Number.isNaN(rateNum) || rateNum <= 0) {
+      return sendError(res, 'Tarif sewa harian unit harus berupa angka lebih dari 0.', 400);
+    }
+    if (!['Manual', 'Otomatis'].includes(transmisi)) {
+      return sendError(res, 'Transmisi harus Manual atau Otomatis.', 400);
+    }
+    if (!['Tersedia', 'Disewa', 'Perawatan'].includes(status)) {
+      return sendError(res, 'Status kendaraan tidak valid.', 400);
+    }
+
+    const plate = nomor_polisi.trim().toUpperCase();
+    const dup = await pool.query(
+      'SELECT id FROM vehicles WHERE UPPER(nomor_polisi) = $1 AND id <> $2',
+      [plate, id]
+    );
+    if (dup.rowCount > 0) {
+      return sendError(res, 'Nomor polisi sudah digunakan oleh unit lain.', 409);
+    }
+
+    const updated = await pool.query(
+      `UPDATE vehicles
+       SET category_id = $1, merek = $2, model = $3, nomor_polisi = $4,
+           tahun = $5, transmisi = $6, kapasitas_penumpang = $7,
+           tarif_harian = $8, foto_kendaraan = $9, status = $10
+       WHERE id = $11
+       RETURNING id`,
+      [
+        Number(category_id),
+        merek.trim(),
+        model.trim(),
+        plate,
+        yearNum,
+        transmisi,
+        capNum,
+        rateNum,
+        foto_kendaraan?.trim() || null,
+        status,
+        id,
+      ]
+    );
+
+    if (updated.rowCount === 0) {
+      return sendError(res, 'Unit kendaraan tidak ditemukan.', 404);
+    }
+
+    const detail = await pool.query(`${VEHICLE_SELECT} WHERE v.id = $1`, [id]);
+    return sendSuccess(res, mapVehicle(detail.rows[0]), 'Data unit kendaraan berhasil diperbarui.');
+  } catch (err) {
+    console.error('updateVehicle error:', err);
+    return sendError(res, 'Gagal memperbarui data unit kendaraan.', 500);
+  }
+}
+
+async function deleteVehicle(req, res) {
+  try {
+    const id = Number(req.params.id);
+    const vehicleRes = await pool.query('SELECT id, status FROM vehicles WHERE id = $1', [id]);
+    if (vehicleRes.rowCount === 0) {
+      return sendError(res, 'Unit kendaraan tidak ditemukan.', 404);
+    }
+    // REQ-33: Tolak penghapusan unit yang berstatus Disewa atau memiliki riwayat transaksi
+    if (vehicleRes.rows[0].status === 'Disewa') {
+      return sendError(res, 'Unit kendaraan yang sedang disewa tidak dapat dihapus.', 409);
+    }
+
+    const rentalCheck = await pool.query('SELECT id FROM rentals WHERE vehicle_id = $1 LIMIT 1', [id]);
+    if (rentalCheck.rowCount > 0) {
+      return sendError(
+        res,
+        'Unit kendaraan tidak dapat dihapus karena masih memiliki transaksi atau riwayat penyewaan.',
+        409
+      );
+    }
+
+    await pool.query('DELETE FROM vehicles WHERE id = $1', [id]);
+    return sendSuccess(res, { id }, 'Unit kendaraan berhasil dihapus.');
+  } catch (err) {
+    console.error('deleteVehicle error:', err);
+    return sendError(res, 'Gagal menghapus unit kendaraan.', 500);
+  }
+}
+
+module.exports = {
+  getVehicles,
+  getVehicleById,
+  createVehicle,
+  updateVehicle,
+  deleteVehicle,
+};
