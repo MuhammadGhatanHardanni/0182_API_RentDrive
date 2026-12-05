@@ -103,3 +103,92 @@ async function initDatabase() {
         '980134041122',
       ]
     );
+
+    // Seed contoh armada kendaraan dengan tarif_harian per unit
+    const catRes = await pool.query('SELECT id, nama_kategori FROM categories');
+    const catMap = Object.fromEntries(catRes.rows.map((r) => [r.nama_kategori, r.id]));
+
+    const sampleVehicles = [
+      {
+        category_id: catMap['City Car'],
+        merek: 'Honda',
+        model: 'Brio RS',
+        nomor_polisi: 'AB 1024 RD',
+        tahun: 2024,
+        transmisi: 'Otomatis',
+        kapasitas_penumpang: 5,
+        tarif_harian: 320000.0,
+        status: 'Tersedia',
+      },
+      {
+        category_id: catMap['MPV'],
+        merek: 'Toyota',
+        model: 'Innova Zenix Hybrid',
+        nomor_polisi: 'AB 2048 RD',
+        tahun: 2024,
+        transmisi: 'Otomatis',
+        kapasitas_penumpang: 7,
+        tarif_harian: 650000.0,
+        status: 'Tersedia',
+      },
+      {
+        category_id: catMap['SUV'],
+        merek: 'Mitsubishi',
+        model: 'Pajero Sport Dakar',
+        nomor_polisi: 'AB 3096 RD',
+        tahun: 2024,
+        transmisi: 'Otomatis',
+        kapasitas_penumpang: 7,
+        tarif_harian: 680000.0,
+        status: 'Tersedia',
+      },
+      {
+        category_id: catMap['Minibus'],
+        merek: 'Toyota',
+        model: 'HiAce Commuter',
+        nomor_polisi: 'AB 4012 RD',
+        tahun: 2023,
+        transmisi: 'Manual',
+        kapasitas_penumpang: 15,
+        tarif_harian: 1150000.0,
+        status: 'Tersedia',
+      },
+    ];
+
+    for (const v of sampleVehicles) {
+      if (!v.category_id) continue;
+      await pool.query(
+        `INSERT INTO vehicles (
+           category_id, merek, model, nomor_polisi, tahun,
+           transmisi, kapasitas_penumpang, tarif_harian, status
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         ON CONFLICT (nomor_polisi) DO UPDATE
+         SET tarif_harian = EXCLUDED.tarif_harian`,
+        [
+          v.category_id,
+          v.merek,
+          v.model,
+          v.nomor_polisi,
+          v.tahun,
+          v.transmisi,
+          v.kapasitas_penumpang,
+          v.tarif_harian,
+          v.status,
+        ]
+      );
+    }
+
+    console.log('[OK] Seeding selesai.');
+    console.log('     Admin      : admin@rentdrive.id / admin123');
+    console.log('     Pelanggan  : pelanggan@rentdrive.id / pelanggan123 (Terverifikasi)');
+    console.log('     Pelanggan2 : budi@rentdrive.id / pelanggan123 (Menunggu Verifikasi)');
+  } catch (err) {
+    console.error('[ERROR] Gagal inisialisasi database:', err.message || err.code || err);
+    process.exitCode = 1;
+  } finally {
+    await pool.end();
+  }
+}
+
+initDatabase();
