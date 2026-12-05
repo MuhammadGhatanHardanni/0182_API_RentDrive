@@ -91,3 +91,97 @@ BEGIN
         ALTER TABLE vehicles ALTER COLUMN tarif_harian DROP DEFAULT;
         ALTER TABLE vehicles ADD CONSTRAINT vehicles_tarif_harian_check CHECK (tarif_harian > 0);
     END IF;
+
+    IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_name = 'categories' AND column_name = 'tarif_harian'
+    ) THEN
+        ALTER TABLE categories DROP COLUMN tarif_harian;
+    END IF;
+END $$;
+
+CREATE TABLE IF NOT EXISTS rentals (
+    id              SERIAL         PRIMARY KEY,
+    kode_transaksi  VARCHAR(30)    NOT NULL UNIQUE,
+    user_id         INT            NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    vehicle_id      INT            NOT NULL REFERENCES vehicles(id) ON DELETE RESTRICT,
+    tanggal_mulai   DATE           NOT NULL,
+    tanggal_selesai DATE           NOT NULL,
+    total_biaya     NUMERIC(12, 2) NOT NULL CHECK (total_biaya >= 0),
+    catatan         TEXT           NULL,
+    status_sewa     VARCHAR(30)    NOT NULL DEFAULT 'Menunggu Konfirmasi'
+                    CHECK (status_sewa IN (
+                        'Menunggu Konfirmasi',
+                        'Disetujui',
+                        'Ditolak',
+                        'Sedang Berjalan',
+                        'Selesai',
+                        'Dibatalkan'
+                    )),
+    created_at      TIMESTAMP      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at      TIMESTAMP      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT chk_rental_dates CHECK (tanggal_selesai >= tanggal_mulai)
+);
+
+CREATE TABLE IF NOT EXISTS returns (
+    id                SERIAL         PRIMARY KEY,
+    kode_pengembalian VARCHAR(30)    NOT NULL UNIQUE,
+    rental_id         INT            NOT NULL UNIQUE REFERENCES rentals(id) ON DELETE RESTRICT,
+    tanggal_kembali   DATE           NOT NULL,
+    hari_terlambat    INT            NOT NULL DEFAULT 0 CHECK (hari_terlambat >= 0),
+    total_denda       NUMERIC(12, 2) NOT NULL DEFAULT 0.00 CHECK (total_denda >= 0),
+    kondisi_kendaraan TEXT           NOT NULL,
+    biaya_kerusakan   NUMERIC(12, 2) NOT NULL DEFAULT 0.00 CHECK (biaya_kerusakan >= 0),
+    created_at        TIMESTAMP      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at        TIMESTAMP      NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+ALTER TABLE returns ADD COLUMN IF NOT EXISTS biaya_kerusakan NUMERIC(12, 2) NOT NULL DEFAULT 0.00;
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'returns_biaya_kerusakan_check'
+    ) THEN
+        ALTER TABLE returns ADD CONSTRAINT returns_biaya_kerusakan_check CHECK (biaya_kerusakan >= 0);
+    END IF;
+END $$;
+
+CREATE TABLE IF NOT EXISTS refresh_tokens (
+    id          SERIAL       PRIMARY KEY,
+    user_id     INT          NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash  VARCHAR(255) NOT NULL UNIQUE,
+    expires_at  TIMESTAMP    NOT NULL,
+    revoked     BOOLEAN      NOT NULL DEFAULT FALSE,
+    created_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE OR REPLACE FUNCTION set_updated_at()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = CURRENT_TIMESTAMP;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE TRIGGER trg_users_updated_at BEFORE UPDATE ON users FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE OR REPLACE TRIGGER trg_categories_updated_at BEFORE UPDATE ON categories FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE OR REPLACE TRIGGER trg_vehicles_updated_at BEFORE UPDATE ON vehicles FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE OR REPLACE TRIGGER trg_rentals_updated_at BEFORE UPDATE ON rentals FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+CREATE OR REPLACE TRIGGER trg_returns_updated_at BEFORE UPDATE ON returns FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+CREATE INDEX IF NOT EXISTS idx_users_status_verifikasi ON users(status_verifikasi);
+CREATE INDEX IF NOT EXISTS idx_vehicles_category ON vehicles(category_id);
+CREATE INDEX IF NOT EXISTS idx_vehicles_status ON vehicles(status);
+CREATE INDEX IF NOT EXISTS idx_rentals_user ON rentals(user_id);
+CREATE INDEX IF NOT EXISTS idx_rentals_vehicle_dates ON rentals(vehicle_id, tanggal_mulai, tanggal_selesai);
+CREATE INDEX IF NOT EXISTS idx_rentals_status ON rentals(status_sewa);
+
+INSERT INTO categories (nama_kategori, deskripsi, denda_per_hari)
+VALUES
+    ('City Car', 'Mobil kompak hemat bahan bakar untuk mobilitas dalam kota.', 75000.00),
+    ('MPV', 'Kabin luas dan nyaman untuk perjalanan keluarga maupun bisnis.', 100000.00),
+    ('SUV', 'Ground clearance tinggi dan tangguh untuk berbagai medan perjalanan.', 150000.00),
+    ('Minibus', 'Kapasitas penumpang besar untuk rombongan wisata atau dinas.', 200000.00)
+ON CONFLICT (nama_kategori) DO UPDATE
+SET deskripsi = EXCLUDED.deskripsi,
+    denda_per_hari = EXCLUDED.denda_per_hari;
