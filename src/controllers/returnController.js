@@ -146,3 +146,155 @@ async function createReturn(req, res) {
         400
       );
     }
+
+    // REQ-46 & REQ-47: Hitung hari terlambat dan denda otomatis
+    const hariTerlambat = calculateLateDays(rentalEndIso, tanggal_kembali);
+    const totalDenda = calculateLateFee(hariTerlambat, rental.denda_per_hari);
+    const kodePengembalian = generateCode('RTN');
+
+    const inserted = await client.query(
+      `INSERT INTO returns (
+         kode_pengembalian, rental_id, tanggal_kembali,
+         hari_terlambat, total_denda, kondisi_kendaraan, biaya_kerusakan
+       )
+       VALUES ($1, $2, $3::date, $4, $5, $6, $7)
+       RETURNING id`,
+      [
+        kodePengembalian,
+        rental.id,
+        tanggal_kembali,
+        hariTerlambat,
+        totalDenda,
+        kondisi_kendaraan.trim(),
+        damageCost,
+      ]
+    );
+
+    // REQ-48: Perbarui status transaksi -> Selesai & unit -> Tersedia / Perawatan
+    await client.query("UPDATE rentals SET status_sewa = 'Selesai' WHERE id = $1", [rental.id]);
+    await client.query('UPDATE vehicles SET status = $1 WHERE id = $2', [
+      nextVehicleStatus,
+      rental.vehicle_id,
+    ]);
+
+    await client.query('COMMIT');
+
+    const detail = await pool.query(`${RETURN_SELECT} WHERE ret.id = $1`, [inserted.rows[0].id]);
+    return sendSuccess(res, mapReturn(detail.rows[0]), 'Pengembalian kendaraan berhasil dicatat.', 201);
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('createReturn error:', err);
+    return sendError(res, 'Gagal mencatat pengembalian kendaraan.', 500);
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * REQ-51: Admin memperbarui kondisi_kendaraan serta biaya_kerusakan pada data pengembalian.
+ */
+async function updateReturn(req, res) {
+  try {
+    const id = Number(req.params.id);
+    const { kondisi_kendaraan, biaya_kerusakan } = req.body || {};
+
+    if (!kondisi_kendaraan || !kondisi_kendaraan.trim()) {
+      return sendError(res, 'Catatan kondisi kendaraan wajib diisi.', 400);
+    }
+
+    const currentRes = await pool.query('SELECT biaya_kerusakan FROM returns WHERE id = $1', [id]);
+    if (currentRes.rowCount === 0) {
+      return sendError(res, 'Data pengembalian tidak ditemukan.', 404);
+    }
+
+    const nextDamageCost =
+      biaya_kerusakan === undefined || biaya_kerusakan === null || biaya_kerusakan === ''
+        ? Number(currentRes.rows[0].biaya_kerusakan || 0)
+        : Number(biaya_kerusakan);
+
+    if (Number.isNaN(nextDamageCost) || nextDamageCost < 0) {
+      return sendError(res, 'Biaya kerusakan harus berupa angka >= 0.', 400);
+    }
+
+    await pool.query(
+      'UPDATE returns SET kondisi_kendaraan = $1, biaya_kerusakan = $2 WHERE id = $3',
+      [kondisi_kendaraan.trim(), nextDamageCost, id]
+    );
+
+    const detail = await pool.query(`${RETURN_SELECT} WHERE ret.id = $1`, [id]);
+    return sendSuccess(res, mapReturn(detail.rows[0]), 'Catatan pengembalian berhasil diperbarui.');
+  } catch (err) {
+    console.error('updateReturn error:', err);
+    return sendError(res, 'Gagal memperbarui catatan pengembalian.', 500);
+  }
+}
+
+async function deleteReturn(req, res) {
+  const client = await pool.connect();
+  try {
+    const id = Number(req.params.id);
+    await client.query('BEGIN');
+
+    const retRes = await client.query(
+      `SELECT ret.id, ret.rental_id, r.vehicle_id, r.created_at AS rental_created_at
+       FROM returns ret
+       JOIN rentals r ON r.id = ret.rental_id
+       WHERE ret.id = $1
+       FOR UPDATE OF ret`,
+      [id]
+    );
+
+    if (retRes.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return sendError(res, 'Data pengembalian tidak ditemukan.', 404);
+    }
+
+    const record = retRes.rows[0];
+
+    // REQ-52: Tolak penghapusan jika unit sudah memiliki transaksi penyewaan baru sesudahnya
+    const newerRental = await client.query(
+      `SELECT id FROM rentals
+       WHERE vehicle_id = $1
+         AND id <> $2
+         AND created_at > $3
+         AND status_sewa NOT IN ('Dibatalkan', 'Ditolak')
+       LIMIT 1`,
+      [record.vehicle_id, record.rental_id, record.rental_created_at]
+    );
+
+    if (newerRental.rowCount > 0) {
+      await client.query('ROLLBACK');
+      return sendError(
+        res,
+        'Data pengembalian tidak dapat dihapus karena unit kendaraan sudah memiliki transaksi penyewaan baru sesudahnya.',
+        409
+      );
+    }
+
+    await client.query('DELETE FROM returns WHERE id = $1', [id]);
+    await client.query("UPDATE rentals SET status_sewa = 'Sedang Berjalan' WHERE id = $1", [
+      record.rental_id,
+    ]);
+    await client.query("UPDATE vehicles SET status = 'Disewa' WHERE id = $1", [record.vehicle_id]);
+
+    await client.query('COMMIT');
+    return sendSuccess(
+      res,
+      { id },
+      'Data pengembalian dihapus. Transaksi dikembalikan menjadi Sedang Berjalan dan unit menjadi Disewa.'
+    );
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('deleteReturn error:', err);
+    return sendError(res, 'Gagal menghapus data pengembalian.', 500);
+  } finally {
+    client.release();
+  }
+}
+
+module.exports = {
+  getReturns,
+  createReturn,
+  updateReturn,
+  deleteReturn,
+};
