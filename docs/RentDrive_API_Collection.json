@@ -127,3 +127,133 @@
           }
         }
       ]
+    },
+    {
+      "name": "3. Categories & Tarif Denda",
+      "item": [
+        {
+          "name": "Get Categories",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": "{{base_url}}/categories?search="
+          }
+        },
+        {
+          "name": "Create Category (Admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": "{{base_url}}/categories",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nama_kategori\": \"Sedan\",\n  \"deskripsi\": \"Mobil sedan eksekutif\",\n  \"denda_per_hari\": 175000\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Vehicles & Tarif per Unit",
+      "item": [
+        {
+          "name": "Get Vehicles",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": "{{base_url}}/vehicles?search=&status=Tersedia"
+          }
+        },
+        {
+          "name": "Create Vehicle (Admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": "{{base_url}}/vehicles",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category_id\": 2,\n  \"merek\": \"Toyota\",\n  \"model\": \"Veloz Q CVT\",\n  \"nomor_polisi\": \"AB 7788 RD\",\n  \"tahun\": 2025,\n  \"transmisi\": \"Otomatis\",\n  \"kapasitas_penumpang\": 7,\n  \"tarif_harian\": 450000,\n  \"status\": \"Tersedia\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Rentals",
+      "item": [
+        {
+          "name": "Get Rentals",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": "{{base_url}}/rentals"
+          }
+        },
+        {
+          "name": "Create Rental (Pelanggan Terverifikasi)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": "{{base_url}}/rentals",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vehicle_id\": 1,\n  \"tanggal_mulai\": \"2026-12-10\",\n  \"tanggal_selesai\": \"2026-12-12\",\n  \"catatan\": \"Ambil pagi jam 08.00\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Update Rental Status (Admin)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": "{{base_url}}/rentals/1/status",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status_sewa\": \"Sedang Berjalan\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Returns, Denda & Biaya Kerusakan",
+      "item": [
+        {
+          "name": "Get Returns (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": "{{base_url}}/returns"
+          }
+        },
+        {
+          "name": "Create Return (Admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{access_token}}" }
+            ],
+            "url": "{{base_url}}/returns",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rental_id\": 1,\n  \"tanggal_kembali\": \"2026-12-14\",\n  \"kondisi_kendaraan\": \"Baik, tidak ada kerusakan\",\n  \"biaya_kerusakan\": 0,\n  \"status_kendaraan_baru\": \"Tersedia\"\n}"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
