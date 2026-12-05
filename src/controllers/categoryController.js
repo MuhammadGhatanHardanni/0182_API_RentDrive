@@ -71,3 +71,75 @@ async function createCategory(req, res) {
     return sendError(res, 'Gagal menambahkan kategori.', 500);
   }
 }
+
+async function updateCategory(req, res) {
+  try {
+    const id = Number(req.params.id);
+    const { nama_kategori, deskripsi, denda_per_hari } = req.body || {};
+
+    if (!nama_kategori || !nama_kategori.trim()) {
+      return sendError(res, 'Nama kategori wajib diisi.', 400);
+    }
+    const denda = Number(denda_per_hari);
+    if (denda_per_hari === undefined || denda_per_hari === '' || Number.isNaN(denda) || denda < 0) {
+      return sendError(res, 'Nominal denda keterlambatan per hari harus berupa angka >= 0.', 400);
+    }
+
+    const duplicate = await pool.query(
+      'SELECT id FROM categories WHERE LOWER(nama_kategori) = LOWER($1) AND id <> $2',
+      [nama_kategori.trim(), id]
+    );
+    if (duplicate.rowCount > 0) {
+      return sendError(res, 'Nama kategori sudah digunakan oleh kategori lain.', 409);
+    }
+
+    const updated = await pool.query(
+      `UPDATE categories
+       SET nama_kategori = $1, deskripsi = $2, denda_per_hari = $3
+       WHERE id = $4
+       RETURNING id, nama_kategori, deskripsi, denda_per_hari, created_at, updated_at`,
+      [nama_kategori.trim(), deskripsi ? deskripsi.trim() : null, denda, id]
+    );
+
+    if (updated.rowCount === 0) {
+      return sendError(res, 'Kategori tidak ditemukan.', 404);
+    }
+
+    return sendSuccess(res, mapCategory(updated.rows[0]), 'Kategori berhasil diperbarui.');
+  } catch (err) {
+    console.error('updateCategory error:', err);
+    return sendError(res, 'Gagal memperbarui kategori.', 500);
+  }
+}
+
+async function deleteCategory(req, res) {
+  try {
+    const id = Number(req.params.id);
+    // REQ-24: Tolak penghapusan kategori yang masih terhubung dengan unit armada
+    const used = await pool.query('SELECT id FROM vehicles WHERE category_id = $1 LIMIT 1', [id]);
+    if (used.rowCount > 0) {
+      return sendError(
+        res,
+        'Kategori tidak dapat dihapus karena masih digunakan oleh unit armada kendaraan.',
+        409
+      );
+    }
+
+    const deleted = await pool.query('DELETE FROM categories WHERE id = $1 RETURNING id', [id]);
+    if (deleted.rowCount === 0) {
+      return sendError(res, 'Kategori tidak ditemukan.', 404);
+    }
+
+    return sendSuccess(res, { id }, 'Kategori berhasil dihapus.');
+  } catch (err) {
+    console.error('deleteCategory error:', err);
+    return sendError(res, 'Gagal menghapus kategori.', 500);
+  }
+}
+
+module.exports = {
+  getCategories,
+  createCategory,
+  updateCategory,
+  deleteCategory,
+};
