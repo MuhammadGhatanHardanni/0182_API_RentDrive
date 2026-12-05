@@ -135,3 +135,134 @@ async function updateUser(req, res) {
     if (password && password.length < 6) {
       return sendError(res, 'Kata sandi baru minimal 6 karakter.', 400);
     }
+
+    const currentRes = await pool.query(
+      'SELECT alamat, no_ktp, no_sim, status_verifikasi FROM users WHERE id = $1',
+      [targetId]
+    );
+    if (currentRes.rowCount === 0) {
+      return sendError(res, 'Akun pengguna tidak ditemukan.', 404);
+    }
+    const current = currentRes.rows[0];
+
+    const nextAlamat = alamat !== undefined ? normalizeOptional(alamat) : current.alamat;
+    const nextKtp = no_ktp !== undefined ? normalizeOptional(no_ktp) : current.no_ktp;
+    const nextSim = no_sim !== undefined ? normalizeOptional(no_sim) : current.no_sim;
+
+    if (nextKtp && !/^\d{16}$/.test(nextKtp)) {
+      return sendError(res, 'Nomor KTP harus terdiri dari 16 digit angka.', 400);
+    }
+    if (nextKtp) {
+      const dupKtp = await pool.query('SELECT id FROM users WHERE no_ktp = $1 AND id <> $2', [nextKtp, targetId]);
+      if (dupKtp.rowCount > 0) {
+        return sendError(res, 'Nomor KTP sudah terdaftar pada akun lain.', 409);
+      }
+    }
+
+    const nextStatus =
+      status_verifikasi && VALID_VERIFICATION.includes(status_verifikasi)
+        ? status_verifikasi
+        : current.status_verifikasi || 'Belum Verifikasi';
+
+    let result;
+    if (password && password.trim().length >= 6) {
+      const hash = await bcrypt.hash(password, 10);
+      result = await pool.query(
+        `UPDATE users
+         SET nama_lengkap = $1, no_telepon = $2, role = $3, alamat = $4,
+             no_ktp = $5, no_sim = $6, status_verifikasi = $7, password_hash = $8
+         WHERE id = $9
+         RETURNING ${USER_PUBLIC_COLS}`,
+        [nama_lengkap.trim(), no_telepon.trim(), role, nextAlamat, nextKtp, nextSim, nextStatus, hash, targetId]
+      );
+    } else {
+      result = await pool.query(
+        `UPDATE users
+         SET nama_lengkap = $1, no_telepon = $2, role = $3, alamat = $4,
+             no_ktp = $5, no_sim = $6, status_verifikasi = $7
+         WHERE id = $8
+         RETURNING ${USER_PUBLIC_COLS}`,
+        [nama_lengkap.trim(), no_telepon.trim(), role, nextAlamat, nextKtp, nextSim, nextStatus, targetId]
+      );
+    }
+
+    return sendSuccess(res, mapUser(result.rows[0]), 'Data pengguna berhasil diperbarui.');
+  } catch (err) {
+    console.error('updateUser error:', err);
+    return sendError(res, 'Gagal memperbarui data pengguna.', 500);
+  }
+}
+
+/**
+ * REQ-15: Admin meninjau KTP/SIM Pelanggan dan menetapkan status_verifikasi menjadi Terverifikasi atau Ditolak.
+ */
+async function verifyUser(req, res) {
+  try {
+    const targetId = Number(req.params.id);
+    const { status_verifikasi } = req.body || {};
+
+    if (!['Terverifikasi', 'Ditolak'].includes(status_verifikasi)) {
+      return sendError(res, 'Status verifikasi hanya dapat ditetapkan ke Terverifikasi atau Ditolak.', 400);
+    }
+
+    const updated = await pool.query(
+      `UPDATE users SET status_verifikasi = $1 WHERE id = $2 RETURNING ${USER_PUBLIC_COLS}`,
+      [status_verifikasi, targetId]
+    );
+    if (updated.rowCount === 0) {
+      return sendError(res, 'Akun pengguna tidak ditemukan.', 404);
+    }
+
+    const msg =
+      status_verifikasi === 'Terverifikasi'
+        ? 'Akun pelanggan berhasil diverifikasi.'
+        : 'Pengajuan verifikasi identitas pelanggan ditolak.';
+    return sendSuccess(res, mapUser(updated.rows[0]), msg);
+  } catch (err) {
+    console.error('verifyUser error:', err);
+    return sendError(res, 'Gagal memperbarui status verifikasi pengguna.', 500);
+  }
+}
+
+async function deleteUser(req, res) {
+  try {
+    const targetId = Number(req.params.id);
+    if (targetId === req.user.id) {
+      return sendError(res, 'Tidak dapat menghapus akun Anda sendiri yang sedang aktif.', 400);
+    }
+
+    const rentalCheck = await pool.query('SELECT id FROM rentals WHERE user_id = $1 LIMIT 1', [targetId]);
+    if (rentalCheck.rowCount > 0) {
+      return sendError(
+        res,
+        'Akun pengguna tidak dapat dihapus karena masih memiliki transaksi atau riwayat penyewaan.',
+        409
+      );
+    }
+
+    const deleted = await pool.query(
+      'DELETE FROM users WHERE id = $1 RETURNING id, foto_ktp, foto_sim',
+      [targetId]
+    );
+    if (deleted.rowCount === 0) {
+      return sendError(res, 'Akun pengguna tidak ditemukan.', 404);
+    }
+
+    const { foto_ktp, foto_sim } = deleted.rows[0];
+    if (foto_ktp) fs.unlink(path.join(UPLOAD_DIR, path.basename(foto_ktp)), () => {});
+    if (foto_sim) fs.unlink(path.join(UPLOAD_DIR, path.basename(foto_sim)), () => {});
+
+    return sendSuccess(res, { id: targetId }, 'Akun pengguna berhasil dihapus.');
+  } catch (err) {
+    console.error('deleteUser error:', err);
+    return sendError(res, 'Gagal menghapus akun pengguna.', 500);
+  }
+}
+
+module.exports = {
+  getUsers,
+  createUser,
+  updateUser,
+  verifyUser,
+  deleteUser,
+};
