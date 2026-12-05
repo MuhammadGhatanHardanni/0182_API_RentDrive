@@ -264,3 +264,133 @@ async function updateRentalStatus(req, res) {
     const id = Number(req.params.id);
     const { status_sewa } = req.body || {};
     const allowedTargets = ['Disetujui', 'Ditolak', 'Sedang Berjalan'];
+
+    if (!allowedTargets.includes(status_sewa)) {
+      return sendError(
+        res,
+        'Status transaksi hanya dapat diubah menjadi Disetujui, Ditolak, atau Sedang Berjalan.',
+        400
+      );
+    }
+
+    await client.query('BEGIN');
+
+    const rentalRes = await client.query(
+      'SELECT id, vehicle_id, status_sewa FROM rentals WHERE id = $1 FOR UPDATE',
+      [id]
+    );
+    if (rentalRes.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return sendError(res, 'Transaksi penyewaan tidak ditemukan.', 404);
+    }
+
+    const rental = rentalRes.rows[0];
+    if (['Selesai', 'Dibatalkan', 'Ditolak'].includes(rental.status_sewa)) {
+      await client.query('ROLLBACK');
+      return sendError(
+        res,
+        `Transaksi berstatus '${rental.status_sewa}' tidak dapat diubah lagi.`,
+        400
+      );
+    }
+
+    await client.query('UPDATE rentals SET status_sewa = $1 WHERE id = $2', [status_sewa, id]);
+
+    // REQ-41: Jika status menjadi Sedang Berjalan, unit kendaraan otomatis menjadi Disewa
+    if (status_sewa === 'Sedang Berjalan') {
+      await client.query("UPDATE vehicles SET status = 'Disewa' WHERE id = $1", [rental.vehicle_id]);
+    }
+
+    await client.query('COMMIT');
+
+    const detail = await pool.query(`${RENTAL_SELECT} WHERE r.id = $1`, [id]);
+    return sendSuccess(
+      res,
+      mapRental(detail.rows[0]),
+      `Status transaksi berhasil diperbarui menjadi ${status_sewa}.`
+    );
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('updateRentalStatus error:', err);
+    return sendError(res, 'Gagal memperbarui status transaksi.', 500);
+  } finally {
+    client.release();
+  }
+}
+
+async function cancelRental(req, res) {
+  try {
+    const id = Number(req.params.id);
+    const rentalRes = await pool.query(
+      `SELECT id, user_id, status_sewa, tanggal_mulai, (CURRENT_DATE < tanggal_mulai) AS before_start
+       FROM rentals WHERE id = $1`,
+      [id]
+    );
+
+    if (rentalRes.rowCount === 0) {
+      return sendError(res, 'Transaksi penyewaan tidak ditemukan.', 404);
+    }
+
+    const rental = rentalRes.rows[0];
+    if (req.user.role !== 'Admin' && rental.user_id !== req.user.id) {
+      return sendError(res, 'Anda tidak berwenang membatalkan transaksi ini.', 403);
+    }
+
+    // REQ-42: Hanya bisa dibatalkan jika status Menunggu Konfirmasi & waktu mulai belum terlewati
+    if (rental.status_sewa !== 'Menunggu Konfirmasi') {
+      return sendError(
+        res,
+        'Pembatalan hanya dapat dilakukan saat transaksi berstatus Menunggu Konfirmasi.',
+        400
+      );
+    }
+    if (!rental.before_start) {
+      return sendError(
+        res,
+        'Pembatalan ditolak karena tanggal mulai penyewaan sudah tiba atau terlewati.',
+        400
+      );
+    }
+
+    await pool.query("UPDATE rentals SET status_sewa = 'Dibatalkan' WHERE id = $1", [id]);
+    const detail = await pool.query(`${RENTAL_SELECT} WHERE r.id = $1`, [id]);
+    return sendSuccess(res, mapRental(detail.rows[0]), 'Pemesanan berhasil dibatalkan.');
+  } catch (err) {
+    console.error('cancelRental error:', err);
+    return sendError(res, 'Gagal membatalkan pemesanan.', 500);
+  }
+}
+
+async function deleteRental(req, res) {
+  try {
+    const id = Number(req.params.id);
+    const rentalRes = await pool.query('SELECT id, status_sewa FROM rentals WHERE id = $1', [id]);
+    if (rentalRes.rowCount === 0) {
+      return sendError(res, 'Transaksi penyewaan tidak ditemukan.', 404);
+    }
+
+    // REQ-43: Hanya transaksi Dibatalkan atau Ditolak yang boleh dihapus oleh Admin
+    if (!['Dibatalkan', 'Ditolak'].includes(rentalRes.rows[0].status_sewa)) {
+      return sendError(
+        res,
+        'Hanya transaksi berstatus Dibatalkan atau Ditolak yang diperbolehkan untuk dihapus.',
+        409
+      );
+    }
+
+    await pool.query('DELETE FROM rentals WHERE id = $1', [id]);
+    return sendSuccess(res, { id }, 'Transaksi penyewaan berhasil dihapus.');
+  } catch (err) {
+    console.error('deleteRental error:', err);
+    return sendError(res, 'Gagal menghapus transaksi penyewaan.', 500);
+  }
+}
+
+module.exports = {
+  getRentals,
+  getRentalById,
+  createRental,
+  updateRentalStatus,
+  cancelRental,
+  deleteRental,
+};
