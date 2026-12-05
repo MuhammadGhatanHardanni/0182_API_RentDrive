@@ -114,3 +114,120 @@ async function login(req, res) {
     if (result.rowCount === 0) {
       return sendError(res, 'Email atau kata sandi tidak sesuai.', 401);
     }
+
+    const userRow = result.rows[0];
+    const isMatch = await bcrypt.compare(password, userRow.password_hash);
+    if (!isMatch) {
+      return sendError(res, 'Email atau kata sandi tidak sesuai.', 401);
+    }
+
+    const accessToken = signAccessToken(userRow);
+    const refreshToken = signRefreshToken(userRow);
+    const tokenHash = hashToken(refreshToken);
+
+    await pool.query(
+      `INSERT INTO refresh_tokens (user_id, token_hash, expires_at)
+       VALUES ($1, $2, $3)`,
+      [userRow.id, tokenHash, getRefreshExpiryDate()]
+    );
+
+    return sendSuccess(
+      res,
+      {
+        access_token: accessToken,
+        refresh_token: refreshToken,
+        user: mapUserPublic(userRow),
+      },
+      'Login berhasil.'
+    );
+  } catch (err) {
+    console.error('Login error:', err);
+    return sendError(res, 'Gagal memproses login.', 500);
+  }
+}
+
+async function refresh(req, res) {
+  try {
+    const { refresh_token } = req.body || {};
+    if (!refresh_token) {
+      return sendError(res, 'Refresh token wajib disertakan.', 400);
+    }
+
+    let decoded;
+    try {
+      decoded = verifyRefreshToken(refresh_token);
+    } catch {
+      return sendError(res, 'Refresh token tidak valid atau sudah kedaluwarsa.', 401);
+    }
+
+    const tokenHash = hashToken(refresh_token);
+    const tokenRes = await pool.query(
+      `SELECT id, user_id, expires_at, revoked
+       FROM refresh_tokens
+       WHERE token_hash = $1`,
+      [tokenHash]
+    );
+
+    if (tokenRes.rowCount === 0) {
+      return sendError(res, 'Sesi refresh token tidak ditemukan.', 401);
+    }
+
+    const tokenRecord = tokenRes.rows[0];
+    if (tokenRecord.revoked || new Date(tokenRecord.expires_at) < new Date()) {
+      return sendError(res, 'Refresh token telah dicabut atau kedaluwarsa.', 401);
+    }
+
+    const userRes = await pool.query(
+      'SELECT id, nama_lengkap, email, no_telepon, role FROM users WHERE id = $1',
+      [decoded.sub]
+    );
+    if (userRes.rowCount === 0) {
+      return sendError(res, 'Akun pengguna tidak ditemukan.', 401);
+    }
+
+    const user = userRes.rows[0];
+    const newAccessToken = signAccessToken(user);
+    const newRefreshToken = signRefreshToken(user);
+
+    await pool.query('UPDATE refresh_tokens SET revoked = TRUE WHERE id = $1', [tokenRecord.id]);
+    await pool.query(
+      `INSERT INTO refresh_tokens (user_id, token_hash, expires_at)
+       VALUES ($1, $2, $3)`,
+      [user.id, hashToken(newRefreshToken), getRefreshExpiryDate()]
+    );
+
+    return sendSuccess(
+      res,
+      {
+        access_token: newAccessToken,
+        refresh_token: newRefreshToken,
+      },
+      'Access token berhasil diperbarui.'
+    );
+  } catch (err) {
+    console.error('Refresh error:', err);
+    return sendError(res, 'Gagal memperbarui sesi.', 500);
+  }
+}
+
+async function logout(req, res) {
+  try {
+    const { refresh_token } = req.body || {};
+    if (refresh_token) {
+      await pool.query('UPDATE refresh_tokens SET revoked = TRUE WHERE token_hash = $1', [
+        hashToken(refresh_token),
+      ]);
+    }
+    return sendSuccess(res, { status: 'logged_out' }, 'Berhasil keluar dari sesi.');
+  } catch (err) {
+    console.error('Logout error:', err);
+    return sendError(res, 'Gagal memproses logout.', 500);
+  }
+}
+
+module.exports = {
+  register,
+  login,
+  refresh,
+  logout,
+};
