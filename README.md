@@ -25,6 +25,9 @@ Berikut adalah linimasa perkembangan pengerjaan layanan backend **`0182_API_Rent
 - **Modul Armada, Transaksi Penyewaan & Pengembalian** ( `2993125`, `8334f46`, `a49b926`, `364f6bc`, `3e6a50f`, `ab58837`, `e4b5b1c` ): Implementasi `vehicleController` (tarif harian per unit), `rentalController` (validasi akun `Terverifikasi`, transaksi SQL `FOR UPDATE` anti bentrok jadwal, sinkronisasi status `Disewa`), dan `returnController` (kalkulasi denda, biaya kerusakan, status `Perawatan`, serta rollback atomik).
 - **Routing Express, Koleksi Postman & Pengujian Otomatis** ( `e21f92c`, `6729e9f`, `d27e800`, `0e3076e`, `dd203e0`, `77aa286`, `3f22ed5`, `e184b5a`, `91ece3d`, `441a680`, `d38821f` ): Pemasangan seluruh rute `/api/v1`, konfigurasi `app.js` dan `server.js`, koleksi Postman lengkap, 17 unit test (`npm test`), serta skrip pengujian terintegrasi langsung ke PostgreSQL (`smokeTestLive.js`).
 
+### 📅 Minggu 13 (21 – 24 Desember 2026)
+- **Validasi Terpusat, Efisiensi Pool PostgreSQL & Pengujian Kasus Negatif** ( `b3396d5`, `e64bab6`, `6227a1d`, `bf1aeb7` ): Ekstraksi modul validasi terpusat `src/utils/validators.js` yang sinkron dengan klien Android (format & normalisasi nomor polisi Indonesia, telepon Indonesia, KTP/SIM, tolak tanggal mulai masa lalu & batas 60 hari, detail kondisi kerusakan, URL foto opsional), integrasi ke 6 controller sekaligus memindahkan validasi sebelum `pool.connect()`, serta penambahan 6 suite pengujian kasus negatif (total 23/23 lulus pada `npm test`).
+
 ---
 
 ## 2. Struktur Basis Data PostgreSQL
@@ -66,7 +69,7 @@ Skema pada [`sql/schema.sql`](sql/schema.sql) mencakup:
    npm run db:init
    npm start
    ```
-4. Jalankan pengujian otomatis (17 unit & business-rule tests) dan live smoke test:
+4. Jalankan pengujian otomatis (23 unit, business-rule & negative validation tests) dan live smoke test:
    ```powershell
    npm test
    node scripts/smokeTestLive.js
