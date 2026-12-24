@@ -89,6 +89,13 @@ async function runLiveSmokeTest() {
     });
     const loginPendJson = await loginPendRes.json();
     if (loginPendRes.status === 200 && loginPendJson.data.user.status_verifikasi !== 'Terverifikasi') {
+      const tomorrow = new Date();
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      const plusThree = new Date();
+      plusThree.setDate(plusThree.getDate() + 3);
+      const toIso = (dt) =>
+        `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+
       const blockedRentRes = await fetch(`${base}/api/v1/rentals`, {
         method: 'POST',
         headers: {
@@ -97,8 +104,8 @@ async function runLiveSmokeTest() {
         },
         body: JSON.stringify({
           vehicle_id: vehJson.data[0].id,
-          tanggal_mulai: '2026-12-20',
-          tanggal_selesai: '2026-12-22',
+          tanggal_mulai: toIso(tomorrow),
+          tanggal_selesai: toIso(plusThree),
         }),
       });
       assert.equal(blockedRentRes.status, 403);

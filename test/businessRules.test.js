@@ -7,6 +7,15 @@ const vehicleController = require('../src/controllers/vehicleController');
 const rentalController = require('../src/controllers/rentalController');
 const returnController = require('../src/controllers/returnController');
 
+function futureIsoDate(offsetDays) {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
 function createMockRes() {
   return {
     statusCode: 200,
@@ -101,7 +110,7 @@ test('REQ-34: createRental rejects Pelanggan whose status_verifikasi is not Terv
   try {
     const req = {
       user: { id: 3, role: 'Pelanggan' },
-      body: { vehicle_id: 1, tanggal_mulai: '2026-12-10', tanggal_selesai: '2026-12-12' },
+      body: { vehicle_id: 1, tanggal_mulai: futureIsoDate(2), tanggal_selesai: futureIsoDate(4) },
     };
     const res = createMockRes();
     await rentalController.createRental(req, res);
@@ -141,8 +150,8 @@ test('REQ-36: createRental rejects overlapping booking dates with 409', async ()
       user: { id: 2, role: 'Pelanggan' },
       body: {
         vehicle_id: 1,
-        tanggal_mulai: '2026-12-07',
-        tanggal_selesai: '2026-12-10',
+        tanggal_mulai: futureIsoDate(3),
+        tanggal_selesai: futureIsoDate(6),
       },
     };
     const res = createMockRes();
