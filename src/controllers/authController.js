@@ -2,6 +2,15 @@ const bcrypt = require('bcryptjs');
 const pool = require('../config/db');
 const { sendSuccess, sendError } = require('../utils/response');
 const {
+  validateRequired,
+  validateMaxLength,
+  validateEmail,
+  validatePhone,
+  validatePassword,
+  validateKtp,
+  validateSim,
+} = require('../utils/validators');
+const {
   signAccessToken,
   signRefreshToken,
   verifyRefreshToken,
@@ -9,7 +18,6 @@ const {
   getRefreshExpiryDate,
 } = require('../utils/jwt');
 
-const EMAIL_REGEX = /^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 const USER_PUBLIC_COLS =
   'id, nama_lengkap, email, no_telepon, alamat, no_ktp, no_sim, foto_ktp, foto_sim, status_verifikasi, role, created_at, updated_at';
 
@@ -35,25 +43,23 @@ async function register(req, res) {
   try {
     const { nama_lengkap, email, no_telepon, password, alamat, no_ktp, no_sim } = req.body || {};
 
-    if (!nama_lengkap || !nama_lengkap.trim()) {
-      return sendError(res, 'Nama lengkap wajib diisi.', 400);
-    }
-    if (!email || !EMAIL_REGEX.test(email.trim())) {
-      return sendError(res, 'Format alamat email tidak valid.', 400);
-    }
-    if (!no_telepon || no_telepon.trim().length < 9) {
-      return sendError(res, 'Nomor telepon tidak valid.', 400);
-    }
-    if (!password || password.length < 6) {
-      return sendError(res, 'Kata sandi minimal 6 karakter.', 400);
+    const validationErr =
+      validateRequired(nama_lengkap, 'Nama lengkap') ||
+      validateMaxLength(nama_lengkap, 'Nama lengkap', 100) ||
+      validateEmail(email) ||
+      validatePhone(no_telepon) ||
+      validatePassword(password, { required: true });
+    if (validationErr) {
+      return sendError(res, validationErr, 400);
     }
 
     const cleanAlamat = alamat && alamat.trim() ? alamat.trim() : null;
     const cleanKtp = no_ktp && no_ktp.trim() ? no_ktp.trim() : null;
     const cleanSim = no_sim && no_sim.trim() ? no_sim.trim() : null;
 
-    if (cleanKtp && !/^\d{16}$/.test(cleanKtp)) {
-      return sendError(res, 'Nomor KTP harus terdiri dari 16 digit angka.', 400);
+    const identityErr = validateKtp(cleanKtp) || validateSim(cleanSim);
+    if (identityErr) {
+      return sendError(res, identityErr, 400);
     }
 
     const normalizedEmail = email.trim().toLowerCase();

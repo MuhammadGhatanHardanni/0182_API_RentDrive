@@ -3,6 +3,14 @@ const path = require('path');
 const bcrypt = require('bcryptjs');
 const pool = require('../config/db');
 const { sendSuccess, sendError } = require('../utils/response');
+const {
+  validateRequired,
+  validateMaxLength,
+  validatePhone,
+  validatePassword,
+  validateKtp,
+  validateSim,
+} = require('../utils/validators');
 const { UPLOAD_DIR } = require('../middleware/uploadMiddleware');
 
 const USER_PUBLIC_COLS =
@@ -64,14 +72,13 @@ async function getProfile(req, res) {
 async function updateProfile(req, res) {
   try {
     const { nama_lengkap, no_telepon, alamat, password } = req.body || {};
-    if (!nama_lengkap || !nama_lengkap.trim()) {
-      return sendError(res, 'Nama lengkap wajib diisi.', 400);
-    }
-    if (!no_telepon || no_telepon.trim().length < 9) {
-      return sendError(res, 'Nomor telepon tidak valid.', 400);
-    }
-    if (password && password.length < 6) {
-      return sendError(res, 'Kata sandi baru minimal 6 karakter.', 400);
+    const validationErr =
+      validateRequired(nama_lengkap, 'Nama lengkap') ||
+      validateMaxLength(nama_lengkap, 'Nama lengkap', 100) ||
+      validatePhone(no_telepon) ||
+      validatePassword(password, { required: false });
+    if (validationErr) {
+      return sendError(res, validationErr, 400);
     }
 
     const currentRes = await pool.query('SELECT alamat FROM users WHERE id = $1', [req.user.id]);
@@ -121,17 +128,13 @@ async function submitVerification(req, res) {
     const cleanKtp = normalizeOptional(no_ktp);
     const cleanSim = normalizeOptional(no_sim);
 
-    if (!cleanAlamat) {
+    const verErr =
+      validateRequired(cleanAlamat, 'Alamat domisili') ||
+      validateKtp(cleanKtp, { required: true }) ||
+      validateSim(cleanSim, { required: true });
+    if (verErr) {
       cleanupUploadedFiles(req.files);
-      return sendError(res, 'Alamat domisili wajib diisi.', 400);
-    }
-    if (!cleanKtp || !/^\d{16}$/.test(cleanKtp)) {
-      cleanupUploadedFiles(req.files);
-      return sendError(res, 'Nomor KTP wajib terdiri dari 16 digit angka.', 400);
-    }
-    if (!cleanSim || cleanSim.length < 8) {
-      cleanupUploadedFiles(req.files);
-      return sendError(res, 'Nomor SIM A wajib diisi dengan benar.', 400);
+      return sendError(res, verErr, 400);
     }
 
     const currentRes = await pool.query(

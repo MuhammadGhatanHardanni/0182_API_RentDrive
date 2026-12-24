@@ -3,10 +3,18 @@ const path = require('path');
 const bcrypt = require('bcryptjs');
 const pool = require('../config/db');
 const { sendSuccess, sendError } = require('../utils/response');
+const {
+  validateRequired,
+  validateMaxLength,
+  validateEmail,
+  validatePhone,
+  validatePassword,
+  validateKtp,
+  validateSim,
+} = require('../utils/validators');
 const { UPLOAD_DIR } = require('../middleware/uploadMiddleware');
 const { USER_PUBLIC_COLS, normalizeOptional, mapUser } = require('./profileController');
 
-const EMAIL_REGEX = /^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 const VALID_VERIFICATION = ['Belum Verifikasi', 'Menunggu', 'Terverifikasi', 'Ditolak'];
 
 async function getUsers(req, res) {
@@ -50,17 +58,14 @@ async function createUser(req, res) {
       alamat, no_ktp, no_sim, status_verifikasi,
     } = req.body || {};
 
-    if (!nama_lengkap || !nama_lengkap.trim()) {
-      return sendError(res, 'Nama lengkap wajib diisi.', 400);
-    }
-    if (!email || !EMAIL_REGEX.test(email.trim())) {
-      return sendError(res, 'Format email tidak valid.', 400);
-    }
-    if (!no_telepon || no_telepon.trim().length < 9) {
-      return sendError(res, 'Nomor telepon tidak valid.', 400);
-    }
-    if (!password || password.length < 6) {
-      return sendError(res, 'Kata sandi minimal 6 karakter.', 400);
+    const validationErr =
+      validateRequired(nama_lengkap, 'Nama lengkap') ||
+      validateMaxLength(nama_lengkap, 'Nama lengkap', 100) ||
+      validateEmail(email) ||
+      validatePhone(no_telepon) ||
+      validatePassword(password, { required: true });
+    if (validationErr) {
+      return sendError(res, validationErr, 400);
     }
     if (!['Admin', 'Pelanggan'].includes(role)) {
       return sendError(res, 'Peran harus bernilai Admin atau Pelanggan.', 400);
@@ -70,8 +75,9 @@ async function createUser(req, res) {
     const cleanKtp = normalizeOptional(no_ktp) ?? null;
     const cleanSim = normalizeOptional(no_sim) ?? null;
 
-    if (cleanKtp && !/^\d{16}$/.test(cleanKtp)) {
-      return sendError(res, 'Nomor KTP harus terdiri dari 16 digit angka.', 400);
+    const identityErr = validateKtp(cleanKtp) || validateSim(cleanSim);
+    if (identityErr) {
+      return sendError(res, identityErr, 400);
     }
 
     const resolvedStatus =
@@ -123,17 +129,16 @@ async function updateUser(req, res) {
       alamat, no_ktp, no_sim, status_verifikasi,
     } = req.body || {};
 
-    if (!nama_lengkap || !nama_lengkap.trim()) {
-      return sendError(res, 'Nama lengkap wajib diisi.', 400);
-    }
-    if (!no_telepon || no_telepon.trim().length < 9) {
-      return sendError(res, 'Nomor telepon tidak valid.', 400);
+    const validationErr =
+      validateRequired(nama_lengkap, 'Nama lengkap') ||
+      validateMaxLength(nama_lengkap, 'Nama lengkap', 100) ||
+      validatePhone(no_telepon) ||
+      validatePassword(password, { required: false });
+    if (validationErr) {
+      return sendError(res, validationErr, 400);
     }
     if (!['Admin', 'Pelanggan'].includes(role)) {
       return sendError(res, 'Peran harus Admin atau Pelanggan.', 400);
-    }
-    if (password && password.length < 6) {
-      return sendError(res, 'Kata sandi baru minimal 6 karakter.', 400);
     }
 
     const currentRes = await pool.query(
@@ -149,8 +154,9 @@ async function updateUser(req, res) {
     const nextKtp = no_ktp !== undefined ? normalizeOptional(no_ktp) : current.no_ktp;
     const nextSim = no_sim !== undefined ? normalizeOptional(no_sim) : current.no_sim;
 
-    if (nextKtp && !/^\d{16}$/.test(nextKtp)) {
-      return sendError(res, 'Nomor KTP harus terdiri dari 16 digit angka.', 400);
+    const identityErr = validateKtp(nextKtp) || validateSim(nextSim);
+    if (identityErr) {
+      return sendError(res, identityErr, 400);
     }
     if (nextKtp) {
       const dupKtp = await pool.query('SELECT id FROM users WHERE no_ktp = $1 AND id <> $2', [nextKtp, targetId]);
