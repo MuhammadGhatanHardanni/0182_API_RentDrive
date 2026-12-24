@@ -1,11 +1,11 @@
 const pool = require('../config/db');
 const { sendSuccess, sendError } = require('../utils/response');
 const {
-  isValidIsoDate,
   calculateRentalDays,
   generateCode,
   formatDateColumn,
 } = require('../utils/calculations');
+const { validateRentalDateRange } = require('../utils/validators');
 
 const RENTAL_SELECT = `
   SELECT
@@ -140,22 +140,20 @@ async function getRentalById(req, res) {
 }
 
 async function createRental(req, res) {
+  const { vehicle_id, tanggal_mulai, tanggal_selesai, catatan } = req.body || {};
+
+  if (!vehicle_id) {
+    return sendError(res, 'Unit kendaraan wajib dipilih.', 400);
+  }
+  const dateRangeErr = validateRentalDateRange(tanggal_mulai, tanggal_selesai);
+  if (dateRangeErr) {
+    return sendError(res, dateRangeErr, 400);
+  }
+
+  const durationDays = calculateRentalDays(tanggal_mulai, tanggal_selesai);
+
   const client = await pool.connect();
   try {
-    const { vehicle_id, tanggal_mulai, tanggal_selesai, catatan } = req.body || {};
-
-    if (!vehicle_id) {
-      return sendError(res, 'Unit kendaraan wajib dipilih.', 400);
-    }
-    if (!isValidIsoDate(tanggal_mulai) || !isValidIsoDate(tanggal_selesai)) {
-      return sendError(res, 'Format tanggal mulai dan selesai harus YYYY-MM-DD.', 400);
-    }
-
-    const durationDays = calculateRentalDays(tanggal_mulai, tanggal_selesai);
-    if (durationDays <= 0) {
-      return sendError(res, 'Tanggal selesai tidak boleh lebih awal dari tanggal mulai.', 400);
-    }
-
     await client.query('BEGIN');
 
     // REQ-34: Pelanggan wajib berstatus Terverifikasi sebelum dapat mengajukan pemesanan sewa

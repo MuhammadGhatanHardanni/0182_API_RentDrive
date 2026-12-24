@@ -8,6 +8,7 @@ const {
   generateCode,
   formatDateColumn,
 } = require('../utils/calculations');
+const { validateRequired, validateDamageCondition } = require('../utils/validators');
 
 const RETURN_SELECT = `
   SELECT
@@ -75,38 +76,44 @@ async function getReturns(req, res) {
 }
 
 async function createReturn(req, res) {
+  const {
+    rental_id,
+    tanggal_kembali,
+    kondisi_kendaraan,
+    biaya_kerusakan,
+    status_kendaraan_baru,
+  } = req.body || {};
+
+  if (!rental_id) {
+    return sendError(res, 'Transaksi penyewaan wajib dipilih.', 400);
+  }
+  if (!isValidIsoDate(tanggal_kembali)) {
+    return sendError(res, 'Format tanggal pengembalian harus YYYY-MM-DD.', 400);
+  }
+  const conditionRequiredErr = validateRequired(kondisi_kendaraan, 'Catatan kondisi kendaraan');
+  if (conditionRequiredErr) {
+    return sendError(res, conditionRequiredErr, 400);
+  }
+
+  const damageCost =
+    biaya_kerusakan === undefined || biaya_kerusakan === null || biaya_kerusakan === ''
+      ? 0
+      : Number(biaya_kerusakan);
+  if (Number.isNaN(damageCost) || damageCost < 0) {
+    return sendError(res, 'Biaya kerusakan harus berupa angka >= 0.', 400);
+  }
+
+  const damageConditionErr = validateDamageCondition(damageCost, kondisi_kendaraan);
+  if (damageConditionErr) {
+    return sendError(res, damageConditionErr, 400);
+  }
+
+  // REQ-48: Status otomatis menjadi Perawatan jika dilaporkan rusak dan/atau biaya_kerusakan > 0
+  const nextVehicleStatus =
+    status_kendaraan_baru === 'Perawatan' || damageCost > 0 ? 'Perawatan' : 'Tersedia';
+
   const client = await pool.connect();
   try {
-    const {
-      rental_id,
-      tanggal_kembali,
-      kondisi_kendaraan,
-      biaya_kerusakan,
-      status_kendaraan_baru,
-    } = req.body || {};
-
-    if (!rental_id) {
-      return sendError(res, 'Transaksi penyewaan wajib dipilih.', 400);
-    }
-    if (!isValidIsoDate(tanggal_kembali)) {
-      return sendError(res, 'Format tanggal pengembalian harus YYYY-MM-DD.', 400);
-    }
-    if (!kondisi_kendaraan || !kondisi_kendaraan.trim()) {
-      return sendError(res, 'Catatan kondisi kendaraan wajib diisi.', 400);
-    }
-
-    const damageCost =
-      biaya_kerusakan === undefined || biaya_kerusakan === null || biaya_kerusakan === ''
-        ? 0
-        : Number(biaya_kerusakan);
-    if (Number.isNaN(damageCost) || damageCost < 0) {
-      return sendError(res, 'Biaya kerusakan harus berupa angka >= 0.', 400);
-    }
-
-    // REQ-48: Status otomatis menjadi Perawatan jika dilaporkan rusak dan/atau biaya_kerusakan > 0
-    const nextVehicleStatus =
-      status_kendaraan_baru === 'Perawatan' || damageCost > 0 ? 'Perawatan' : 'Tersedia';
-
     await client.query('BEGIN');
 
     const rentalRes = await client.query(
@@ -198,8 +205,9 @@ async function updateReturn(req, res) {
     const id = Number(req.params.id);
     const { kondisi_kendaraan, biaya_kerusakan } = req.body || {};
 
-    if (!kondisi_kendaraan || !kondisi_kendaraan.trim()) {
-      return sendError(res, 'Catatan kondisi kendaraan wajib diisi.', 400);
+    const conditionRequiredErr = validateRequired(kondisi_kendaraan, 'Catatan kondisi kendaraan');
+    if (conditionRequiredErr) {
+      return sendError(res, conditionRequiredErr, 400);
     }
 
     const currentRes = await pool.query('SELECT biaya_kerusakan FROM returns WHERE id = $1', [id]);
@@ -214,6 +222,11 @@ async function updateReturn(req, res) {
 
     if (Number.isNaN(nextDamageCost) || nextDamageCost < 0) {
       return sendError(res, 'Biaya kerusakan harus berupa angka >= 0.', 400);
+    }
+
+    const damageConditionErr = validateDamageCondition(nextDamageCost, kondisi_kendaraan);
+    if (damageConditionErr) {
+      return sendError(res, damageConditionErr, 400);
     }
 
     await pool.query(

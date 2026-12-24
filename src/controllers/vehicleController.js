@@ -1,5 +1,12 @@
 const pool = require('../config/db');
 const { sendSuccess, sendError } = require('../utils/response');
+const {
+  validateRequired,
+  validateMaxLength,
+  normalizeLicensePlate,
+  validateLicensePlate,
+  validateOptionalImageUrl,
+} = require('../utils/validators');
 
 const VEHICLE_SELECT = `
   SELECT
@@ -95,8 +102,18 @@ async function createVehicle(req, res) {
       status,
     } = req.body || {};
 
-    if (!category_id || !merek?.trim() || !model?.trim() || !nomor_polisi?.trim()) {
-      return sendError(res, 'Kategori, merek, model, dan nomor polisi wajib diisi.', 400);
+    if (!category_id) {
+      return sendError(res, 'Kategori kendaraan wajib dipilih.', 400);
+    }
+    const textErr =
+      validateRequired(merek, 'Merek kendaraan') ||
+      validateMaxLength(merek, 'Merek kendaraan', 50) ||
+      validateRequired(model, 'Model kendaraan') ||
+      validateMaxLength(model, 'Model kendaraan', 80) ||
+      validateLicensePlate(nomor_polisi) ||
+      validateOptionalImageUrl(foto_kendaraan);
+    if (textErr) {
+      return sendError(res, textErr, 400);
     }
     const yearNum = Number(tahun);
     const capNum = Number(kapasitas_penumpang);
@@ -119,7 +136,7 @@ async function createVehicle(req, res) {
       return sendError(res, 'Status kendaraan tidak valid.', 400);
     }
 
-    const plate = nomor_polisi.trim().toUpperCase();
+    const plate = normalizeLicensePlate(nomor_polisi);
     const dup = await pool.query('SELECT id FROM vehicles WHERE UPPER(nomor_polisi) = $1', [plate]);
     if (dup.rowCount > 0) {
       return sendError(res, 'Nomor polisi sudah terdaftar pada unit lain.', 409);
@@ -170,8 +187,18 @@ async function updateVehicle(req, res) {
       status,
     } = req.body || {};
 
-    if (!category_id || !merek?.trim() || !model?.trim() || !nomor_polisi?.trim()) {
-      return sendError(res, 'Kategori, merek, model, dan nomor polisi wajib diisi.', 400);
+    if (!category_id) {
+      return sendError(res, 'Kategori kendaraan wajib dipilih.', 400);
+    }
+    const textErr =
+      validateRequired(merek, 'Merek kendaraan') ||
+      validateMaxLength(merek, 'Merek kendaraan', 50) ||
+      validateRequired(model, 'Model kendaraan') ||
+      validateMaxLength(model, 'Model kendaraan', 80) ||
+      validateLicensePlate(nomor_polisi) ||
+      validateOptionalImageUrl(foto_kendaraan);
+    if (textErr) {
+      return sendError(res, textErr, 400);
     }
     const yearNum = Number(tahun);
     const capNum = Number(kapasitas_penumpang);
@@ -193,7 +220,7 @@ async function updateVehicle(req, res) {
       return sendError(res, 'Status kendaraan tidak valid.', 400);
     }
 
-    const plate = nomor_polisi.trim().toUpperCase();
+    const plate = normalizeLicensePlate(nomor_polisi);
     const dup = await pool.query(
       'SELECT id FROM vehicles WHERE UPPER(nomor_polisi) = $1 AND id <> $2',
       [plate, id]
