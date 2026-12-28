@@ -1,6 +1,7 @@
 const express = require('express');
 const { authenticateJWT, requireAdmin } = require('../middleware/authMiddleware');
 const { handleIdentityUpload } = require('../middleware/uploadMiddleware');
+const { validatePositiveIntParam } = require('../middleware/validateParamsMiddleware');
 const authController = require('../controllers/authController');
 const profileController = require('../controllers/profileController');
 const userController = require('../controllers/userController');
@@ -10,6 +11,9 @@ const rentalController = require('../controllers/rentalController');
 const returnController = require('../controllers/returnController');
 
 const router = express.Router();
+
+// Validasi global untuk semua parameter rute :id agar menolak input non-angka dengan HTTP 400
+router.param('id', validatePositiveIntParam('id'));
 
 // 1. Autentikasi & Sesi (REQ-1 s.d. REQ-9)
 router.post('/auth/register', authController.register);
