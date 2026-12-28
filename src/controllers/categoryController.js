@@ -1,5 +1,6 @@
 const pool = require('../config/db');
-const { sendSuccess, sendError } = require('../utils/response');
+const { sendSuccess, sendError, handleDbError } = require('../utils/response');
+const { validateRequired, validateMaxLength } = require('../utils/validators');
 
 function mapCategory(row) {
   return {
@@ -35,15 +36,18 @@ async function getCategories(req, res) {
     return sendSuccess(res, result.rows.map(mapCategory), 'Daftar kategori berhasil dimuat.');
   } catch (err) {
     console.error('getCategories error:', err);
-    return sendError(res, 'Gagal memuat daftar kategori.', 500);
+    return handleDbError(res, err, 'Gagal memuat daftar kategori.');
   }
 }
 
 async function createCategory(req, res) {
   try {
     const { nama_kategori, deskripsi, denda_per_hari } = req.body || {};
-    if (!nama_kategori || !nama_kategori.trim()) {
-      return sendError(res, 'Nama kategori wajib diisi.', 400);
+    const nameErr =
+      validateRequired(nama_kategori, 'Nama kategori') ||
+      validateMaxLength(nama_kategori, 'Nama kategori', 50);
+    if (nameErr) {
+      return sendError(res, nameErr, 400);
     }
     const denda = Number(denda_per_hari);
     if (denda_per_hari === undefined || denda_per_hari === '' || Number.isNaN(denda) || denda < 0) {
@@ -68,7 +72,7 @@ async function createCategory(req, res) {
     return sendSuccess(res, mapCategory(inserted.rows[0]), 'Kategori berhasil ditambahkan.', 201);
   } catch (err) {
     console.error('createCategory error:', err);
-    return sendError(res, 'Gagal menambahkan kategori.', 500);
+    return handleDbError(res, err, 'Gagal menambahkan kategori.');
   }
 }
 
@@ -77,8 +81,11 @@ async function updateCategory(req, res) {
     const id = Number(req.params.id);
     const { nama_kategori, deskripsi, denda_per_hari } = req.body || {};
 
-    if (!nama_kategori || !nama_kategori.trim()) {
-      return sendError(res, 'Nama kategori wajib diisi.', 400);
+    const nameErr =
+      validateRequired(nama_kategori, 'Nama kategori') ||
+      validateMaxLength(nama_kategori, 'Nama kategori', 50);
+    if (nameErr) {
+      return sendError(res, nameErr, 400);
     }
     const denda = Number(denda_per_hari);
     if (denda_per_hari === undefined || denda_per_hari === '' || Number.isNaN(denda) || denda < 0) {
@@ -108,7 +115,7 @@ async function updateCategory(req, res) {
     return sendSuccess(res, mapCategory(updated.rows[0]), 'Kategori berhasil diperbarui.');
   } catch (err) {
     console.error('updateCategory error:', err);
-    return sendError(res, 'Gagal memperbarui kategori.', 500);
+    return handleDbError(res, err, 'Gagal memperbarui kategori.');
   }
 }
 
@@ -133,7 +140,7 @@ async function deleteCategory(req, res) {
     return sendSuccess(res, { id }, 'Kategori berhasil dihapus.');
   } catch (err) {
     console.error('deleteCategory error:', err);
-    return sendError(res, 'Gagal menghapus kategori.', 500);
+    return handleDbError(res, err, 'Gagal menghapus kategori.');
   }
 }
 

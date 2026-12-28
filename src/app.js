@@ -23,6 +23,9 @@ app.use((req, res) => {
 });
 
 app.use((err, req, res, next) => {
+  if (err && (err.type === 'entity.parse.failed' || (err instanceof SyntaxError && err.status === 400))) {
+    return sendError(res, 'Format JSON pada body permintaan tidak valid.', 400);
+  }
   console.error('Unhandled error:', err);
   return sendError(res, 'Terjadi kesalahan internal pada server.', 500);
 });
