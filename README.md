@@ -28,6 +28,9 @@ Berikut adalah linimasa perkembangan pengerjaan layanan backend **`0182_API_Rent
 ### 📅 Minggu 13 (21 – 24 Desember 2026)
 - **Validasi Terpusat, Efisiensi Pool PostgreSQL & Pengujian Kasus Negatif** ( `b3396d5`, `e64bab6`, `6227a1d`, `bf1aeb7` ): Ekstraksi modul validasi terpusat `src/utils/validators.js` yang sinkron dengan klien Android (format & normalisasi nomor polisi Indonesia, telepon Indonesia, KTP/SIM, tolak tanggal mulai masa lalu & batas 60 hari, detail kondisi kerusakan, URL foto opsional), integrasi ke 6 controller sekaligus memindahkan validasi sebelum `pool.connect()`, serta penambahan 6 suite pengujian kasus negatif (total 23/23 lulus pada `npm test`).
 
+### 📅 Minggu 14 (27 – 28 Desember 2026)
+- **Hardening Parameter Rute, Error Handler PostgreSQL & Uji Otomatis** ( `00db7d6`, `95ae8d4`, `803c794` ): Penambahan middleware global `router.param('id')` (`validateParamsMiddleware.js`) untuk menolak parameter ID non-angka dengan HTTP `400`, pemetaan terpusat kode error PostgreSQL (`22P02`, `23505`, `23503`, `23514`) via `handleDbError`, penanganan body JSON rusak di `app.js`, penyeragaman validasi `categoryController` memakai `validators.js`, serta penambahan `test/hardening.test.js` (total **26/26 lulus** pada `npm test`).
+
 ---
 
 ## 2. Struktur Basis Data PostgreSQL
@@ -69,7 +72,7 @@ Skema pada [`sql/schema.sql`](sql/schema.sql) mencakup:
    npm run db:init
    npm start
    ```
-4. Jalankan pengujian otomatis (23 unit, business-rule & negative validation tests) dan live smoke test:
+4. Jalankan pengujian otomatis (26 unit, business-rule, hardening & negative validation tests) dan live smoke test:
    ```powershell
    npm test
    node scripts/smokeTestLive.js
