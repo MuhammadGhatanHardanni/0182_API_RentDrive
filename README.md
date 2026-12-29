@@ -31,6 +31,9 @@ Berikut adalah linimasa perkembangan pengerjaan layanan backend **`0182_API_Rent
 ### 📅 Minggu 14 (27 – 28 Desember 2026)
 - **Hardening Parameter Rute, Error Handler PostgreSQL & Uji Otomatis** ( `00db7d6`, `95ae8d4`, `803c794` ): Penambahan middleware global `router.param('id')` (`validateParamsMiddleware.js`) untuk menolak parameter ID non-angka dengan HTTP `400`, pemetaan terpusat kode error PostgreSQL (`22P02`, `23505`, `23503`, `23514`) via `handleDbError`, penanganan body JSON rusak di `app.js`, penyeragaman validasi `categoryController` memakai `validators.js`, serta penambahan `test/hardening.test.js` (total **26/26 lulus** pada `npm test`).
 
+### 📅 Minggu 15 (29 Desember 2026)
+- **Skrip Pengujian Otomatis Koleksi Postman & Verifikasi Live Smoke Test** ( `07af53a` ): Peningkatan `docs/RentDrive_API_Collection.json` dengan endpoint *health check*, skrip `pm.test` otomatis beserta penyimpanan otomatis `access_token` dan `refresh_token` pada koleksi, serta folder skenario validasi negatif (`400`); terverifikasi bersama `npm test` (26/26 lulus) dan `smokeTestLive.js` langsung ke PostgreSQL.
+
 ---
 
 ## 2. Struktur Basis Data PostgreSQL
