@@ -109,7 +109,7 @@ async function createVehicle(req, res) {
       validateRequired(merek, 'Merek kendaraan') ||
       validateMaxLength(merek, 'Merek kendaraan', 50) ||
       validateRequired(model, 'Model kendaraan') ||
-      validateMaxLength(model, 'Model kendaraan', 80) ||
+      validateMaxLength(model, 'Model kendaraan', 50) ||
       validateLicensePlate(nomor_polisi) ||
       validateOptionalImageUrl(foto_kendaraan);
     if (textErr) {
@@ -194,7 +194,7 @@ async function updateVehicle(req, res) {
       validateRequired(merek, 'Merek kendaraan') ||
       validateMaxLength(merek, 'Merek kendaraan', 50) ||
       validateRequired(model, 'Model kendaraan') ||
-      validateMaxLength(model, 'Model kendaraan', 80) ||
+      validateMaxLength(model, 'Model kendaraan', 50) ||
       validateLicensePlate(nomor_polisi) ||
       validateOptionalImageUrl(foto_kendaraan);
     if (textErr) {

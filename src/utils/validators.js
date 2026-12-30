@@ -103,7 +103,7 @@ function normalizeLicensePlate(plate) {
 function validateLicensePlate(plate) {
   const normalized = normalizeLicensePlate(plate);
   if (!normalized) return 'Nomor polisi wajib diisi.';
-  if (normalized.length > 20) return 'Nomor polisi maksimal 20 karakter.';
+  if (normalized.length > 15) return 'Nomor polisi maksimal 15 karakter.';
   if (!LICENSE_PLATE_REGEX.test(normalized)) {
     return 'Format nomor polisi tidak valid (contoh: AB 1234 XY).';
   }
