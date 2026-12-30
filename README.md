@@ -34,6 +34,9 @@ Berikut adalah linimasa perkembangan pengerjaan layanan backend **`0182_API_Rent
 ### 📅 Minggu 15 (29 Desember 2026)
 - **Skrip Pengujian Otomatis Koleksi Postman & Verifikasi Live Smoke Test** ( `07af53a` ): Peningkatan `docs/RentDrive_API_Collection.json` dengan endpoint *health check*, skrip `pm.test` otomatis beserta penyimpanan otomatis `access_token` dan `refresh_token` pada koleksi, serta folder skenario validasi negatif (`400`); terverifikasi bersama `npm test` (26/26 lulus) dan `smokeTestLive.js` langsung ke PostgreSQL.
 
+### 📅 Minggu 16 (30 Desember 2026 — Finalisasi)
+- **Audit Akhir Transaksi `FOR UPDATE` & Verifikasi Penuh Backend** ( `9398665` ): Penguatan `updateRentalStatus` dengan validasi target status sebelum `pool.connect()` serta penguncian baris kendaraan (`FOR UPDATE`) untuk memastikan unit benar-benar berstatus `Tersedia` sebelum transaksi dimulai (`Sedang Berjalan`), penambahan uji otomatis pada `test/hardening.test.js`, serta verifikasi final **27/27 lulus** pada `npm test` dan seluruh skenario `smokeTestLive.js` terhadap PostgreSQL.
+
 ---
 
 ## 2. Struktur Basis Data PostgreSQL
@@ -75,7 +78,7 @@ Skema pada [`sql/schema.sql`](sql/schema.sql) mencakup:
    npm run db:init
    npm start
    ```
-4. Jalankan pengujian otomatis (26 unit, business-rule, hardening & negative validation tests) dan live smoke test:
+4. Jalankan pengujian otomatis (27 unit, business-rule, hardening & negative validation tests) dan live smoke test:
    ```powershell
    npm test
    node scripts/smokeTestLive.js
