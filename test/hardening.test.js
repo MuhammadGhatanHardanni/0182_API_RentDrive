@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const { validatePositiveIntParam } = require('../src/middleware/validateParamsMiddleware');
 const { handleDbError } = require('../src/utils/response');
 const categoryController = require('../src/controllers/categoryController');
+const rentalController = require('../src/controllers/rentalController');
 
 function createMockRes() {
   return {
@@ -77,4 +78,14 @@ test('categoryController rejects blank name, name > 50 chars, and negative denda
     resNeg
   );
   assert.equal(resNeg.statusCode, 400);
+});
+
+test('updateRentalStatus rejects invalid status transition before touching DB pool', async () => {
+  const res = createMockRes();
+  await rentalController.updateRentalStatus(
+    { params: { id: '1' }, user: { id: 1, role: 'Admin' }, body: { status_sewa: 'Selesai' } },
+    res
+  );
+  assert.equal(res.statusCode, 400);
+  assert.equal(res.body.success, false);
 });

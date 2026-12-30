@@ -257,20 +257,20 @@ async function createRental(req, res) {
 }
 
 async function updateRentalStatus(req, res) {
+  const id = Number(req.params.id);
+  const { status_sewa } = req.body || {};
+  const allowedTargets = ['Disetujui', 'Ditolak', 'Sedang Berjalan'];
+
+  if (!allowedTargets.includes(status_sewa)) {
+    return sendError(
+      res,
+      'Status transaksi hanya dapat diubah menjadi Disetujui, Ditolak, atau Sedang Berjalan.',
+      400
+    );
+  }
+
   const client = await pool.connect();
   try {
-    const id = Number(req.params.id);
-    const { status_sewa } = req.body || {};
-    const allowedTargets = ['Disetujui', 'Ditolak', 'Sedang Berjalan'];
-
-    if (!allowedTargets.includes(status_sewa)) {
-      return sendError(
-        res,
-        'Status transaksi hanya dapat diubah menjadi Disetujui, Ditolak, atau Sedang Berjalan.',
-        400
-      );
-    }
-
     await client.query('BEGIN');
 
     const rentalRes = await client.query(
@@ -292,12 +292,28 @@ async function updateRentalStatus(req, res) {
       );
     }
 
-    await client.query('UPDATE rentals SET status_sewa = $1 WHERE id = $2', [status_sewa, id]);
-
-    // REQ-41: Jika status menjadi Sedang Berjalan, unit kendaraan otomatis menjadi Disewa
-    if (status_sewa === 'Sedang Berjalan') {
+    // REQ-41: Pastikan unit tersedia sebelum diserahkan (Sedang Berjalan) dan ubah status unit -> Disewa
+    if (status_sewa === 'Sedang Berjalan' && rental.status_sewa !== 'Sedang Berjalan') {
+      const vehRes = await client.query(
+        'SELECT id, status FROM vehicles WHERE id = $1 FOR UPDATE',
+        [rental.vehicle_id]
+      );
+      if (vehRes.rowCount === 0) {
+        await client.query('ROLLBACK');
+        return sendError(res, 'Unit kendaraan terkait tidak ditemukan.', 404);
+      }
+      if (vehRes.rows[0].status !== 'Tersedia') {
+        await client.query('ROLLBACK');
+        return sendError(
+          res,
+          `Unit kendaraan saat ini berstatus '${vehRes.rows[0].status}' sehingga transaksi belum dapat dimulai.`,
+          409
+        );
+      }
       await client.query("UPDATE vehicles SET status = 'Disewa' WHERE id = $1", [rental.vehicle_id]);
     }
+
+    await client.query('UPDATE rentals SET status_sewa = $1 WHERE id = $2', [status_sewa, id]);
 
     await client.query('COMMIT');
 
